@@ -2,7 +2,7 @@
 /**********************************************
 * Filename: Server.c
 * Description: TCP Banking Server
-* Author: Jackie Herrick
+* Author: Jackie Herrick and Ava Latoria
 * Date: 12/05/26
 * gcc Server.c -o Server
 * ./Server
@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/socket.h>
@@ -30,6 +31,7 @@ typedef struct
 
 account mybanking[MAX_ACCOUNTS] = {0};
 int accountCount = 0;
+FILE *transactionLog = NULL;
 
 void TimeStamp(char buffer[], size_t size)
 {
@@ -118,6 +120,18 @@ int sendLine(int sock, const char *message)
     return 0;
 }
 
+void logTransaction(const char *timestamp, int accountNumber,
+                    const char *action, double amount, double balance)
+{
+    if (transactionLog == NULL)
+        return;
+
+    fprintf(transactionLog,
+            "%s | Account %d | %s | Amount: $%.2f | Ending balance: $%.2f\n",
+            timestamp, accountNumber, action, amount, balance);
+    fflush(transactionLog);
+}
+
 /* Process the banking command */
 int processCommand(char input[], char response[], size_t size)
 {
@@ -131,29 +145,38 @@ int processCommand(char input[], char response[], size_t size)
     fields = sscanf(input, "%d %19s %lf",
                     &accountNumber, command, &amount);
 
+    /* exit is the only command that does not include an account number. */
+    if (strcasecmp(input, "exit") == 0)
+    {
+        snprintf(response, size, "Goodbye.");
+        return 1;
+    }
+
     if (fields < 2)
     {
         snprintf(response, size, "Invalid input.");
         return 0;
     }
 
-    if (strcmp(command, "exit") == 0 ||
-        strcmp(command, "Exit") == 0)
-    {
-        snprintf(response, size, "Goodbye.");
-        return 1;
-    }
-
-    if (strcmp(command, "balance") != 0 &&
-        strcmp(command, "Balance") != 0 &&
-        strcmp(command, "deposit") != 0 &&
-        strcmp(command, "Deposit") != 0 &&
-        strcmp(command, "withdraw") != 0 &&
-        strcmp(command, "Withdraw") != 0 &&
-        strcmp(command, "Exit") != 0 &&
-        strcmp(command, "exit") != 0)
+    if (strcasecmp(command, "balance") != 0 &&
+        strcasecmp(command, "deposit") != 0 &&
+        strcasecmp(command, "withdraw") != 0)
     {
         snprintf(response, size, "Command '%s' not recognized.", command);
+        return 0;
+    }
+
+    if (strcasecmp(command, "balance") == 0 && fields != 2)
+    {
+        snprintf(response, size, "Balance requires an account number only.");
+        return 0;
+    }
+
+    if ((strcasecmp(command, "deposit") == 0 ||
+         strcasecmp(command, "withdraw") == 0) &&
+        (fields != 3 || amount <= 0))
+    {
+        snprintf(response, size, "Transaction amount must be greater than zero.");
         return 0;
     }
 
@@ -167,24 +190,18 @@ int processCommand(char input[], char response[], size_t size)
 
     TimeStamp(timestamp, sizeof(timestamp));
 
-    if (strcmp(command, "balance") == 0 ||  strcmp(command, "Balance") == 0)
+    if (strcasecmp(command, "balance") == 0)
     {
         snprintf(response, size,
                 "%s | Account %d has a balance of $%.2f",
                  timestamp,
                  mybanking[index].number,
                  mybanking[index].balance);
+        logTransaction(timestamp, accountNumber, "balance", 0.0,
+                       mybanking[index].balance);
     }
-    else if (strcmp(command, "deposit") == 0 ||
-             strcmp(command, "Deposit") == 0)
+    else if (strcasecmp(command, "deposit") == 0)
     {
-        if (fields != 3 || amount <= 0)
-        {
-            snprintf(response, size,
-                     "Invalid deposit amount.");
-            return 0;
-        }
-
         mybanking[index].balance += amount;
 
         snprintf(response, size,
@@ -192,17 +209,11 @@ int processCommand(char input[], char response[], size_t size)
                  timestamp,
                  mybanking[index].number,
                  mybanking[index].balance);
+        logTransaction(timestamp, accountNumber, "deposit", amount,
+                       mybanking[index].balance);
     }
-    else if (strcmp(command, "withdraw") == 0 ||
-             strcmp(command, "Withdraw") == 0)
+    else if (strcasecmp(command, "withdraw") == 0)
     {
-        if (fields != 3 || amount <= 0)
-        {
-            snprintf(response, size,
-                     "Invalid withdrawal amount.");
-            return 0;
-        }
-
         if (mybanking[index].balance >= amount)
         {
             mybanking[index].balance -= amount;
@@ -212,6 +223,8 @@ int processCommand(char input[], char response[], size_t size)
                      timestamp,
                      mybanking[index].number,
                      mybanking[index].balance);
+            logTransaction(timestamp, accountNumber, "withdraw", amount,
+                           mybanking[index].balance);
         }
         else
         {
@@ -219,6 +232,8 @@ int processCommand(char input[], char response[], size_t size)
                      "Insufficient funds. Account %d only has a balance of $%.2f",
                      mybanking[index].number,
                      mybanking[index].balance);
+            logTransaction(timestamp, accountNumber, "withdraw rejected",
+                           amount, mybanking[index].balance);
         }
     }
 
@@ -272,6 +287,14 @@ int main(void)
     }
 
     printf("Server is listening on port %d\n", SERVER_PORT);
+
+    transactionLog = fopen("transactions.log", "a");
+    if (transactionLog == NULL)
+    {
+        perror("Unable to open transaction log");
+        close(mysock);
+        return 1;
+    }
 
     while (1)
     {
@@ -327,5 +350,6 @@ int main(void)
     }
 
     close(mysock);
+    fclose(transactionLog);
     return 0;
 }

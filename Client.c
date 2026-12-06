@@ -4,7 +4,7 @@
 /**********************************************
 * Filename: Client.c
 * Description: TCP Banking Client
-* Author: Jackie Herrick
+* Author: Jackie Herrick and Ava Latoria
 * Date: 12/05/26
 * gcc Client.c -o Client
 * ./Server
@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -68,6 +69,22 @@ int receiveLine(int sock, char buffer[], int size)
 
     buffer[i] = '\0';
     return 1;
+}
+
+void trimWhitespace(char *text)
+{
+    char *start = text;
+    char *end;
+
+    while (*start == ' ' || *start == '\t')
+        start++;
+
+    if (start != text)
+        memmove(text, start, strlen(start) + 1);
+
+    end = text + strlen(text);
+    while (end > text && (end[-1] == ' ' || end[-1] == '\t'))
+        *--end = '\0';
 }
 
 int main(void)
@@ -132,6 +149,7 @@ int main(void)
             break;
 
         line[strcspn(line, "\r\n")] = '\0';
+        trimWhitespace(line);
 
         if (strlen(line) == 0)
             continue;
@@ -157,8 +175,7 @@ int main(void)
 
         printf("\nServer response:\n%s\n", ans);
 
-        if (strcmp(line, "exit") == 0 ||
-            strcmp(line, "Exit") == 0)
+        if (strcasecmp(line, "exit") == 0)
         {
             break;
         }
